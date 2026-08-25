@@ -9,7 +9,7 @@ if not modem then
 end
 
 if not drive then
-    error("ERROR: Disk drive not found")
+    error("ERROR: Disk Drive not found")
 end
 
 local PORT = 4200
@@ -96,9 +96,7 @@ end
 
 local function loadData()
 
-    if fs.exists(
-        ACCOUNTS_FILE
-    ) then
+    if fs.exists(ACCOUNTS_FILE) then
 
         local file =
             fs.open(
@@ -106,17 +104,17 @@ local function loadData()
                 "r"
             )
 
-        accounts =
-            textutils.unserialize(
-                file.readAll()
-            ) or {}
+        local data =
+            file.readAll()
 
         file.close()
+
+        accounts =
+            textutils.unserialize(data)
+            or {}
     end
 
-    if fs.exists(
-        TRANSACTIONS_FILE
-    ) then
+    if fs.exists(TRANSACTIONS_FILE) then
 
         local file =
             fs.open(
@@ -124,17 +122,17 @@ local function loadData()
                 "r"
             )
 
-        transactions =
-            textutils.unserialize(
-                file.readAll()
-            ) or {}
+        local data =
+            file.readAll()
 
         file.close()
+
+        transactions =
+            textutils.unserialize(data)
+            or {}
     end
 
-    if fs.exists(
-        MERCHANTS_FILE
-    ) then
+    if fs.exists(MERCHANTS_FILE) then
 
         local file =
             fs.open(
@@ -142,17 +140,19 @@ local function loadData()
                 "r"
             )
 
-        merchants =
-            textutils.unserialize(
-                file.readAll()
-            ) or {}
+        local data =
+            file.readAll()
 
         file.close()
+
+        merchants =
+            textutils.unserialize(data)
+            or {}
     end
 end
 
 --------------------------------------------------
--- HELPERS
+-- HASH
 --------------------------------------------------
 
 local function hash(text)
@@ -173,6 +173,8 @@ local function hash(text)
 end
 
 --------------------------------------------------
+-- COUNTERS
+--------------------------------------------------
 
 local function countAccounts()
 
@@ -185,8 +187,6 @@ local function countAccounts()
     return count
 end
 
---------------------------------------------------
-
 local function countMerchants()
 
     local count = 0
@@ -198,6 +198,8 @@ local function countMerchants()
     return count
 end
 
+--------------------------------------------------
+-- IDS
 --------------------------------------------------
 
 local function generateAccountId()
@@ -219,8 +221,6 @@ local function generateAccountId()
     return id
 end
 
---------------------------------------------------
-
 local function generateTerminalId()
 
     local id
@@ -241,8 +241,6 @@ local function generateTerminalId()
     return id
 end
 
---------------------------------------------------
-
 local function generateTransactionId()
 
     return
@@ -257,6 +255,215 @@ local function generateTransactionId()
                 9999
             )
         )
+end
+
+--------------------------------------------------
+-- CARD FUNCTIONS
+--------------------------------------------------
+
+local function cardInserted()
+
+    return fs.exists(
+        "/disk"
+    )
+end
+
+local function readBankCard()
+
+    if not cardInserted() then
+        return nil
+    end
+
+    if not fs.exists(
+        "/disk/card.dat"
+    ) then
+        return nil
+    end
+
+    local file =
+        fs.open(
+            "/disk/card.dat",
+            "r"
+        )
+
+    if not file then
+        return nil
+    end
+
+    local data =
+        file.readAll()
+
+    file.close()
+
+    if not data
+        or data == "" then
+        return nil
+    end
+
+    local card =
+        textutils.unserialize(data)
+
+    return card
+end
+
+--------------------------------------------------
+-- WRITE CARD
+--------------------------------------------------
+
+local function writeCard(
+    account
+)
+
+    if not account then
+        return false, "NO_ACCOUNT"
+    end
+
+    if not cardInserted() then
+        return false, "NO_CARD"
+    end
+
+    local card = {
+
+        version = 2,
+
+        cardType =
+            "BANK_CARD",
+
+        accountId =
+            account.id,
+
+        username =
+            account.username,
+
+        passwordHash =
+            account.passwordHash,
+
+        firstName =
+            account.firstName,
+
+        lastName =
+            account.lastName
+    }
+
+    --------------------------------------------------
+    -- WRITE FILE
+    --------------------------------------------------
+
+    local file =
+        fs.open(
+            "/disk/card.dat",
+            "w"
+        )
+
+    if not file then
+        return false, "WRITE_FAILED"
+    end
+
+    file.write(
+        textutils.serialize(card)
+    )
+
+    file.close()
+
+    --------------------------------------------------
+    -- VERIFY FILE
+    --------------------------------------------------
+
+    if not fs.exists(
+        "/disk/card.dat"
+    ) then
+
+        return false,
+            "CARD_FILE_NOT_CREATED"
+    end
+
+    local checkFile =
+        fs.open(
+            "/disk/card.dat",
+            "r"
+        )
+
+    if not checkFile then
+        return false,
+            "CARD_FILE_READ_FAILED"
+    end
+
+    local checkData =
+        checkFile.readAll()
+
+    checkFile.close()
+
+    local checkCard =
+        textutils.unserialize(
+            checkData
+        )
+
+    if not checkCard then
+        return false,
+            "CARD_DATA_INVALID"
+    end
+
+    if checkCard.accountId
+        ~= account.id then
+
+        return false,
+            "CARD_ACCOUNT_MISMATCH"
+    end
+
+    if checkCard.passwordHash
+        ~= account.passwordHash then
+
+        return false,
+            "CARD_PASSWORD_MISMATCH"
+    end
+
+    return true, nil
+end
+
+--------------------------------------------------
+-- GET ACCOUNT FROM CARD
+--------------------------------------------------
+
+local function getInsertedAccount()
+
+    local card =
+        readBankCard()
+
+    if not card then
+
+        return nil,
+            "NO_VALID_CARD"
+    end
+
+    if not card.accountId then
+
+        return nil,
+            "CARD_HAS_NO_ACCOUNT"
+    end
+
+    local account =
+        accounts[
+            card.accountId
+        ]
+
+    if not account then
+
+        return nil,
+            "ACCOUNT_NOT_FOUND"
+    end
+
+    --------------------------------------------------
+    -- VERIFY CARD HASH
+    --------------------------------------------------
+
+    if card.passwordHash
+        ~= account.passwordHash then
+
+        return nil,
+            "CARD_AUTHENTICATION_FAILED"
+    end
+
+    return account, nil
 end
 
 --------------------------------------------------
@@ -307,7 +514,7 @@ local function addTransaction(
 end
 
 --------------------------------------------------
--- ACCOUNT AUTHENTICATION
+-- AUTHENTICATION
 --------------------------------------------------
 
 local function authenticate(
@@ -324,7 +531,8 @@ local function authenticate(
             "ACCOUNT_NOT_FOUND"
     end
 
-    if account.status ~= "ACTIVE" then
+    if account.status
+        ~= "ACTIVE" then
 
         return nil,
             "CARD_BLOCKED"
@@ -341,75 +549,7 @@ local function authenticate(
 end
 
 --------------------------------------------------
--- READ CARD FROM BANK COMPUTER
---------------------------------------------------
-
-local function readBankCard()
-
-    if not fs.exists("/disk/card.dat") then
-        return nil
-    end
-
-    local file =
-        fs.open(
-            "/disk/card.dat",
-            "r"
-        )
-
-    if not file then
-        return nil
-    end
-
-    local data =
-        file.readAll()
-
-    file.close()
-
-    if not data or data == "" then
-        return nil
-    end
-
-    local card =
-        textutils.unserialize(data)
-
-    return card
-end
-
---------------------------------------------------
--- GET ACCOUNT FROM INSERTED CARD
---------------------------------------------------
-
-local function getInsertedAccount()
-
-    local card =
-        readBankCard()
-
-    if not card then
-
-        return nil,
-            "NO_CARD"
-    end
-
-    if not card.accountId then
-
-        return nil,
-            "INVALID_CARD"
-    end
-
-    local account =
-        accounts[card.accountId]
-
-    if not account then
-
-        return nil,
-            "ACCOUNT_NOT_FOUND"
-    end
-
-    return account, nil
-end
-
---------------------------------------------------
--- REGISTER ACCOUNT / CARD
+-- REGISTER ACCOUNT
 --------------------------------------------------
 
 local function registerCard(data)
@@ -435,7 +575,7 @@ local function registerCard(data)
     end
 
     --------------------------------------------------
-    -- DUPLICATE LOGIN
+    -- CHECK LOGIN
     --------------------------------------------------
 
     for _, account
@@ -453,13 +593,41 @@ local function registerCard(data)
     end
 
     --------------------------------------------------
+    -- CHECK CARD
+    --------------------------------------------------
+
+    if not cardInserted() then
+
+        return {
+            success = false,
+            error =
+                "INSERT_FLOPPY"
+        }
+    end
+
+    --------------------------------------------------
+    -- CHECK EXISTING CARD FILE
+    --------------------------------------------------
+
+    if fs.exists(
+        "/disk/card.dat"
+    ) then
+
+        return {
+            success = false,
+            error =
+                "CARD_ALREADY_CONTAINS_ACCOUNT"
+        }
+    end
+
+    --------------------------------------------------
     -- CREATE ACCOUNT
     --------------------------------------------------
 
     local accountId =
         generateAccountId()
 
-    accounts[accountId] = {
+    local account = {
 
         id =
             accountId,
@@ -488,7 +656,55 @@ local function registerCard(data)
             os.time()
     }
 
+    --------------------------------------------------
+    -- WRITE CARD FIRST
+    --------------------------------------------------
+
+    local written,
+        writeError =
+        writeCard(
+            account
+        )
+
+    if not written then
+
+        return {
+            success = false,
+            error =
+                writeError
+        }
+    end
+
+    --------------------------------------------------
+    -- SAVE ACCOUNT
+    --------------------------------------------------
+
+    accounts[accountId] =
+        account
+
     saveData()
+
+    --------------------------------------------------
+    -- FINAL CHECK
+    --------------------------------------------------
+
+    local checkCard =
+        readBankCard()
+
+    if not checkCard
+        or checkCard.accountId
+            ~= accountId then
+
+        accounts[accountId] = nil
+
+        saveData()
+
+        return {
+            success = false,
+            error =
+                "CARD_VERIFICATION_FAILED"
+        }
+    end
 
     return {
 
@@ -498,16 +714,13 @@ local function registerCard(data)
             accountId,
 
         username =
-            data.username,
-
-        passwordHash =
-            data.passwordHash,
+            account.username,
 
         firstName =
-            data.firstName or "",
+            account.firstName,
 
         lastName =
-            data.lastName or ""
+            account.lastName
     }
 end
 
@@ -528,7 +741,8 @@ local function getBalance(data)
 
         return {
             success = false,
-            error = errorCode
+            error =
+                errorCode
         }
     end
 
@@ -560,7 +774,9 @@ end
 local function deposit(data)
 
     local account =
-        accounts[data.accountId]
+        accounts[
+            data.accountId
+        ]
 
     if not account then
 
@@ -630,7 +846,9 @@ end
 local function withdraw(data)
 
     local account =
-        accounts[data.accountId]
+        accounts[
+            data.accountId
+        ]
 
     if not account then
 
@@ -704,7 +922,7 @@ local function withdraw(data)
 end
 
 --------------------------------------------------
--- REGISTER STORE / TERMINAL
+-- MERCHANT REGISTRATION
 --------------------------------------------------
 
 local function registerMerchant(data)
@@ -755,7 +973,7 @@ local function registerMerchant(data)
 end
 
 --------------------------------------------------
--- CHECK TERMINAL
+-- TERMINAL CHECK
 --------------------------------------------------
 
 local function checkTerminal(
@@ -769,7 +987,9 @@ local function checkTerminal(
     end
 
     local merchant =
-        merchants[terminalId]
+        merchants[
+            terminalId
+        ]
 
     if not merchant then
 
@@ -784,7 +1004,7 @@ local function checkTerminal(
             "TERMINAL_BLOCKED"
     end
 
-    return merchant
+    return merchant, nil
 end
 
 --------------------------------------------------
@@ -792,10 +1012,6 @@ end
 --------------------------------------------------
 
 local function payment(data)
-
-    --------------------------------------------------
-    -- TERMINAL
-    --------------------------------------------------
 
     local merchant,
         terminalError =
@@ -807,13 +1023,10 @@ local function payment(data)
 
         return {
             success = false,
-            error = terminalError
+            error =
+                terminalError
         }
     end
-
-    --------------------------------------------------
-    -- ACCOUNT
-    --------------------------------------------------
 
     local account,
         accountError =
@@ -826,13 +1039,10 @@ local function payment(data)
 
         return {
             success = false,
-            error = accountError
+            error =
+                accountError
         }
     end
-
-    --------------------------------------------------
-    -- AMOUNT
-    --------------------------------------------------
 
     local amount =
         tonumber(
@@ -849,10 +1059,6 @@ local function payment(data)
         }
     end
 
-    --------------------------------------------------
-    -- BALANCE
-    --------------------------------------------------
-
     if account.balance
         < amount then
 
@@ -863,16 +1069,8 @@ local function payment(data)
         }
     end
 
-    --------------------------------------------------
-    -- DEDUCT
-    --------------------------------------------------
-
     account.balance =
         account.balance - amount
-
-    --------------------------------------------------
-    -- TRANSACTION
-    --------------------------------------------------
 
     local tx =
         addTransaction(
@@ -934,7 +1132,8 @@ local function getHistory(data)
 
         return {
             success = false,
-            error = errorCode
+            error =
+                errorCode
         }
     end
 
@@ -981,7 +1180,9 @@ end
 local function checkCard(data)
 
     local account =
-        accounts[data.accountId]
+        accounts[
+            data.accountId
+        ]
 
     if not account then
 
@@ -1017,7 +1218,9 @@ end
 local function blockCard(data)
 
     local account =
-        accounts[data.accountId]
+        accounts[
+            data.accountId
+        ]
 
     if not account then
 
@@ -1045,7 +1248,9 @@ end
 local function unblockCard(data)
 
     local account =
-        accounts[data.accountId]
+        accounts[
+            data.accountId
+        ]
 
     if not account then
 
@@ -1075,7 +1280,9 @@ local function getAccountById(
 )
 
     local account =
-        accounts[accountId]
+        accounts[
+            accountId
+        ]
 
     if not account then
 
@@ -1142,52 +1349,72 @@ local function processRequest(
     if request.action
         == "REGISTER" then
 
-        return registerCard(request)
+        return registerCard(
+            request
+        )
 
     elseif request.action
         == "BALANCE" then
 
-        return getBalance(request)
+        return getBalance(
+            request
+        )
 
     elseif request.action
         == "DEPOSIT" then
 
-        return deposit(request)
+        return deposit(
+            request
+        )
 
     elseif request.action
         == "WITHDRAW" then
 
-        return withdraw(request)
+        return withdraw(
+            request
+        )
 
     elseif request.action
         == "REGISTER_MERCHANT" then
 
-        return registerMerchant(request)
+        return registerMerchant(
+            request
+        )
 
     elseif request.action
         == "PAYMENT" then
 
-        return payment(request)
+        return payment(
+            request
+        )
 
     elseif request.action
         == "HISTORY" then
 
-        return getHistory(request)
+        return getHistory(
+            request
+        )
 
     elseif request.action
         == "CHECK_CARD" then
 
-        return checkCard(request)
+        return checkCard(
+            request
+        )
 
     elseif request.action
         == "BLOCK_CARD" then
 
-        return blockCard(request)
+        return blockCard(
+            request
+        )
 
     elseif request.action
         == "UNBLOCK_CARD" then
 
-        return unblockCard(request)
+        return unblockCard(
+            request
+        )
 
     elseif request.action
         == "GET_ACCOUNT" then
@@ -1207,7 +1434,7 @@ local function processRequest(
 end
 
 --------------------------------------------------
--- NETWORK SERVER
+-- NETWORK LOOP
 --------------------------------------------------
 
 local function networkLoop()
@@ -1247,18 +1474,21 @@ local function networkLoop()
 end
 
 --------------------------------------------------
--- BANK UI
+-- CLEAR
 --------------------------------------------------
 
 local function clear()
 
     term.clear()
+
     term.setCursorPos(
         1,
         1
     )
 end
 
+--------------------------------------------------
+-- INPUT
 --------------------------------------------------
 
 local function input(text)
@@ -1269,6 +1499,8 @@ local function input(text)
 end
 
 --------------------------------------------------
+-- PAUSE
+--------------------------------------------------
 
 local function pause()
 
@@ -1276,6 +1508,34 @@ local function pause()
     print("Press ENTER...")
 
     read()
+end
+
+--------------------------------------------------
+-- WAIT FOR CARD
+--------------------------------------------------
+
+local function waitForCard()
+
+    while true do
+
+        if cardInserted() then
+
+            return true
+        end
+
+        clear()
+
+        print("================================")
+        print("          CENTRAL BANK          ")
+        print("================================")
+        print()
+        print("Please insert a bank card")
+        print("into the disk drive.")
+        print()
+        print("Waiting for card...")
+
+        sleep(0.5)
+    end
 end
 
 --------------------------------------------------
@@ -1291,11 +1551,105 @@ local function createAccount()
     print("================================")
     print()
 
+    --------------------------------------------------
+    -- WAIT FOR FLOPPY
+    --------------------------------------------------
+
+    if not cardInserted() then
+
+        print(
+            "Insert a blank floppy disk."
+        )
+
+        print()
+
+        print(
+            "The new bank card will be"
+        )
+
+        print(
+            "written to this disk."
+        )
+
+        print()
+
+        print(
+            "Waiting for floppy..."
+        )
+
+        while not cardInserted() do
+            sleep(0.5)
+        end
+    end
+
+    --------------------------------------------------
+    -- CHECK OLD CARD
+    --------------------------------------------------
+
+    if fs.exists(
+        "/disk/card.dat"
+    ) then
+
+        print()
+
+        print(
+            "This floppy already contains"
+        )
+
+        print(
+            "a bank card."
+        )
+
+        print()
+
+        print(
+            "Use a blank floppy."
+        )
+
+        pause()
+
+        return
+    end
+
+    print(
+        "Blank floppy detected."
+    )
+
+    print()
+
+    --------------------------------------------------
+    -- CUSTOMER DATA
+    --------------------------------------------------
+
     local username =
         input("Login: ")
 
+    if username == "" then
+
+        print()
+        print(
+            "Login cannot be empty."
+        )
+
+        pause()
+
+        return
+    end
+
     local password =
         input("Password: ")
+
+    if password == "" then
+
+        print()
+        print(
+            "Password cannot be empty."
+        )
+
+        pause()
+
+        return
+    end
 
     local firstName =
         input("First name: ")
@@ -1303,18 +1657,15 @@ local function createAccount()
     local lastName =
         input("Last name: ")
 
-    if username == ""
-        or password == "" then
+    print()
 
-        print()
-        print(
-            "Login and password are required."
-        )
+    print(
+        "Creating bank account..."
+    )
 
-        pause()
-
-        return
-    end
+    --------------------------------------------------
+    -- CREATE
+    --------------------------------------------------
 
     local response =
         registerCard({
@@ -1336,7 +1687,21 @@ local function createAccount()
 
     if response.success then
 
-        print("ACCOUNT CREATED")
+        print("================================")
+        print("       ACCOUNT CREATED           ")
+        print("================================")
+        print()
+
+        print(
+            "Customer:"
+        )
+
+        print(
+            response.firstName
+            .. " "
+            .. response.lastName
+        )
+
         print()
 
         print(
@@ -1349,17 +1714,53 @@ local function createAccount()
 
         print()
 
-        print("Customer:")
+        print(
+            "Initial balance: $0.00"
+        )
+
+        print()
 
         print(
-            firstName
-            .. " "
-            .. lastName
+            "BANK CARD CREATED"
+        )
+
+        print(
+            "The floppy now contains"
+        )
+
+        print(
+            "the customer's bank card."
+        )
+
+        print()
+
+        print(
+            "The balance is NOT stored"
+        )
+
+        print(
+            "on the floppy."
         )
 
     else
 
-        print("ERROR:")
+        print(
+            "================================"
+        )
+
+        print(
+            "       ACCOUNT NOT CREATED       "
+        )
+
+        print(
+            "================================"
+        )
+
+        print()
+
+        print(
+            "Error:"
+        )
 
         print(
             response.error
@@ -1370,7 +1771,7 @@ local function createAccount()
 end
 
 --------------------------------------------------
--- DEPOSIT USING INSERTED CARD
+-- DEPOSIT
 --------------------------------------------------
 
 local function bankDeposit()
@@ -1378,7 +1779,7 @@ local function bankDeposit()
     clear()
 
     print("================================")
-    print("          DEPOSIT MONEY         ")
+    print("          DEPOSIT MONEY          ")
     print("================================")
     print()
 
@@ -1389,40 +1790,22 @@ local function bankDeposit()
     if not account then
 
         print(
-            "NO VALID BANK CARD"
+            "CARD ERROR"
         )
 
         print()
 
         if errorCode
-            == "NO_CARD" then
+            == "NO_VALID_CARD" then
 
             print(
-                "Please insert the customer's"
-            )
-
-            print(
-                "bank card into the disk drive."
-            )
-
-        elseif errorCode
-            == "INVALID_CARD" then
-
-            print(
-                "The inserted card is invalid."
-            )
-
-        elseif errorCode
-            == "ACCOUNT_NOT_FOUND" then
-
-            print(
-                "The card's account does not exist."
+                "Insert a valid bank card."
             )
 
         else
 
             print(
-                "Could not identify card."
+                errorCode
             )
         end
 
@@ -1443,7 +1826,9 @@ local function bankDeposit()
         return
     end
 
-    print("Customer:")
+    print(
+        "Customer:"
+    )
 
     print(
         account.firstName
@@ -1453,18 +1838,20 @@ local function bankDeposit()
 
     print()
 
-    print("Account:")
     print(
-        account.id
+        "Account: "
+        .. account.id
     )
 
     print()
 
-    print("Current balance: $"
+    print(
+        "Current balance: $"
         .. string.format(
             "%.2f",
             account.balance
-        ))
+        )
+    )
 
     print()
 
@@ -1479,7 +1866,9 @@ local function bankDeposit()
         or amount <= 0 then
 
         print()
-        print("INVALID AMOUNT")
+        print(
+            "Invalid amount."
+        )
 
         pause()
 
@@ -1487,15 +1876,16 @@ local function bankDeposit()
     end
 
     --------------------------------------------------
-    -- CHECK CARD AGAIN
+    -- CHECK CARD STILL PRESENT
     --------------------------------------------------
 
-    if not fs.exists(
-        "/disk/card.dat"
-    ) then
+    if not cardInserted()
+        or not readBankCard() then
 
         print()
-        print("CARD REMOVED")
+        print(
+            "CARD REMOVED."
+        )
 
         print(
             "Operation cancelled."
@@ -1530,17 +1920,8 @@ local function bankDeposit()
 
     print()
 
-    print("================================")
-    print("       DEPOSIT SUCCESSFUL       ")
-    print("================================")
-    print()
-
-    print("Customer:")
-
     print(
-        account.firstName
-        .. " "
-        .. account.lastName
+        "DEPOSIT SUCCESSFUL"
     )
 
     print()
@@ -1567,7 +1948,7 @@ local function bankDeposit()
 end
 
 --------------------------------------------------
--- WITHDRAW USING INSERTED CARD
+-- WITHDRAW
 --------------------------------------------------
 
 local function bankWithdraw()
@@ -1575,7 +1956,7 @@ local function bankWithdraw()
     clear()
 
     print("================================")
-    print("          WITHDRAW MONEY        ")
+    print("          WITHDRAW MONEY         ")
     print("================================")
     print()
 
@@ -1586,40 +1967,22 @@ local function bankWithdraw()
     if not account then
 
         print(
-            "NO VALID BANK CARD"
+            "CARD ERROR"
         )
 
         print()
 
         if errorCode
-            == "NO_CARD" then
+            == "NO_VALID_CARD" then
 
             print(
-                "Please insert the customer's"
-            )
-
-            print(
-                "bank card into the disk drive."
-            )
-
-        elseif errorCode
-            == "INVALID_CARD" then
-
-            print(
-                "The inserted card is invalid."
-            )
-
-        elseif errorCode
-            == "ACCOUNT_NOT_FOUND" then
-
-            print(
-                "The card's account does not exist."
+                "Insert a valid bank card."
             )
 
         else
 
             print(
-                "Could not identify card."
+                errorCode
             )
         end
 
@@ -1640,7 +2003,9 @@ local function bankWithdraw()
         return
     end
 
-    print("Customer:")
+    print(
+        "Customer:"
+    )
 
     print(
         account.firstName
@@ -1650,18 +2015,20 @@ local function bankWithdraw()
 
     print()
 
-    print("Account:")
     print(
-        account.id
+        "Account: "
+        .. account.id
     )
 
     print()
 
-    print("Current balance: $"
+    print(
+        "Current balance: $"
         .. string.format(
             "%.2f",
             account.balance
-        ))
+        )
+    )
 
     print()
 
@@ -1676,7 +2043,9 @@ local function bankWithdraw()
         or amount <= 0 then
 
         print()
-        print("INVALID AMOUNT")
+        print(
+            "Invalid amount."
+        )
 
         pause()
 
@@ -1692,9 +2061,18 @@ local function bankWithdraw()
 
         print()
 
-        print("================================")
-        print("       INSUFFICIENT FUNDS       ")
-        print("================================")
+        print(
+            "================================"
+        )
+
+        print(
+            "       INSUFFICIENT FUNDS       "
+        )
+
+        print(
+            "================================"
+        )
+
         print()
 
         print(
@@ -1719,15 +2097,16 @@ local function bankWithdraw()
     end
 
     --------------------------------------------------
-    -- CHECK CARD AGAIN
+    -- CHECK CARD
     --------------------------------------------------
 
-    if not fs.exists(
-        "/disk/card.dat"
-    ) then
+    if not cardInserted()
+        or not readBankCard() then
 
         print()
-        print("CARD REMOVED")
+        print(
+            "CARD REMOVED."
+        )
 
         print(
             "Operation cancelled."
@@ -1762,17 +2141,8 @@ local function bankWithdraw()
 
     print()
 
-    print("================================")
-    print("      WITHDRAWAL SUCCESSFUL     ")
-    print("================================")
-    print()
-
-    print("Customer:")
-
     print(
-        account.firstName
-        .. " "
-        .. account.lastName
+        "WITHDRAWAL SUCCESSFUL"
     )
 
     print()
@@ -1807,87 +2177,7 @@ local function bankAccount()
     clear()
 
     print("================================")
-    print("        ACCOUNT INFORMATION     ")
-    print("================================")
-    print()
-
-    local accountId =
-        input(
-            "Account number: "
-        )
-
-    local result =
-        getAccountById(
-            accountId
-        )
-
-    print()
-
-    if result.success then
-
-        local account =
-            result.account
-
-        print(
-            "Account: "
-            .. account.id
-        )
-
-        print()
-
-        print(
-            "Customer: "
-            .. account.firstName
-            .. " "
-            .. account.lastName
-        )
-
-        print()
-
-        print(
-            "Login: "
-            .. account.username
-        )
-
-        print()
-
-        print(
-            "Balance: $"
-            .. string.format(
-                "%.2f",
-                account.balance
-            )
-        )
-
-        print()
-
-        print(
-            "Status: "
-            .. account.status
-        )
-
-    else
-
-        print("ERROR:")
-
-        print(
-            result.error
-        )
-    end
-
-    pause()
-end
-
---------------------------------------------------
--- TRANSACTION HISTORY
---------------------------------------------------
-
-local function bankHistory()
-
-    clear()
-
-    print("================================")
-    print("        TRANSACTION HISTORY     ")
+    print("        ACCOUNT INFORMATION      ")
     print("================================")
     print()
 
@@ -1902,7 +2192,82 @@ local function bankHistory()
     if not account then
 
         print()
+        print(
+            "Account not found."
+        )
 
+        pause()
+
+        return
+    end
+
+    print()
+
+    print(
+        "Account: "
+        .. account.id
+    )
+
+    print()
+
+    print(
+        "Customer: "
+        .. account.firstName
+        .. " "
+        .. account.lastName
+    )
+
+    print()
+
+    print(
+        "Login: "
+        .. account.username
+    )
+
+    print()
+
+    print(
+        "Balance: $"
+        .. string.format(
+            "%.2f",
+            account.balance
+        )
+    )
+
+    print()
+
+    print(
+        "Status: "
+        .. account.status
+    )
+
+    pause()
+end
+
+--------------------------------------------------
+-- HISTORY
+--------------------------------------------------
+
+local function bankHistory()
+
+    clear()
+
+    print("================================")
+    print("        TRANSACTION HISTORY      ")
+    print("================================")
+    print()
+
+    local accountId =
+        input(
+            "Account number: "
+        )
+
+    local account =
+        accounts[accountId]
+
+    if not account then
+
+        print()
         print(
             "Account not found."
         )
@@ -1923,7 +2288,6 @@ local function bankHistory()
 
     print()
 
-    local found = false
     local shown = 0
 
     for i = #transactions, 1, -1 do
@@ -1934,8 +2298,8 @@ local function bankHistory()
         if tx.accountId
             == accountId then
 
-            found = true
-            shown = shown + 1
+            shown =
+                shown + 1
 
             print(
                 "--------------------------------"
@@ -2001,11 +2365,7 @@ local function bankHistory()
         end
     end
 
-    print(
-        "--------------------------------"
-    )
-
-    if not found then
+    if shown == 0 then
 
         print(
             "No transactions found."
@@ -2024,7 +2384,7 @@ local function bankBlockCard()
     clear()
 
     print("================================")
-    print("           BLOCK CARD           ")
+    print("           BLOCK CARD            ")
     print("================================")
     print()
 
@@ -2033,31 +2393,30 @@ local function bankBlockCard()
             "Account number: "
         )
 
-    local response =
-        blockCard({
+    local account =
+        accounts[accountId]
 
-            accountId =
-                accountId
-        })
+    if not account then
+
+        print(
+            "Account not found."
+        )
+
+        pause()
+
+        return
+    end
+
+    account.status =
+        "BLOCKED"
+
+    saveData()
 
     print()
 
-    if response.success then
-
-        print(
-            "CARD BLOCKED"
-        )
-
-    else
-
-        print(
-            "ERROR:"
-        )
-
-        print(
-            response.error
-        )
-    end
+    print(
+        "CARD BLOCKED"
+    )
 
     pause()
 end
@@ -2071,7 +2430,7 @@ local function bankUnblockCard()
     clear()
 
     print("================================")
-    print("          UNBLOCK CARD          ")
+    print("          UNBLOCK CARD           ")
     print("================================")
     print()
 
@@ -2080,37 +2439,36 @@ local function bankUnblockCard()
             "Account number: "
         )
 
-    local response =
-        unblockCard({
+    local account =
+        accounts[accountId]
 
-            accountId =
-                accountId
-        })
+    if not account then
+
+        print(
+            "Account not found."
+        )
+
+        pause()
+
+        return
+    end
+
+    account.status =
+        "ACTIVE"
+
+    saveData()
 
     print()
 
-    if response.success then
-
-        print(
-            "CARD ACTIVATED"
-        )
-
-    else
-
-        print(
-            "ERROR:"
-        )
-
-        print(
-            response.error
-        )
-    end
+    print(
+        "CARD ACTIVATED"
+    )
 
     pause()
 end
 
 --------------------------------------------------
--- REGISTERED TERMINALS
+-- TERMINALS
 --------------------------------------------------
 
 local function showTerminals()
@@ -2118,7 +2476,7 @@ local function showTerminals()
     clear()
 
     print("================================")
-    print("        REGISTERED TERMINALS    ")
+    print("        REGISTERED TERMINALS     ")
     print("================================")
     print()
 
@@ -2160,7 +2518,7 @@ local function showTerminals()
 end
 
 --------------------------------------------------
--- SERVER INFORMATION
+-- SERVER INFO
 --------------------------------------------------
 
 local function serverInfo()
@@ -2168,7 +2526,7 @@ local function serverInfo()
     clear()
 
     print("================================")
-    print("         BANK SERVER INFO       ")
+    print("         BANK SERVER INFO        ")
     print("================================")
     print()
 
@@ -2220,7 +2578,7 @@ local function bankMenu()
         clear()
 
         print("================================")
-        print("          CENTRAL BANK          ")
+        print("          CENTRAL BANK           ")
         print("================================")
         print()
 
@@ -2240,21 +2598,52 @@ local function bankMenu()
 
         print()
 
-        print("1. Create bank account")
-        print("2. Deposit money")
-        print("3. Withdraw money")
-        print("4. Account information")
-        print("5. Transaction history")
-        print("6. Block card")
-        print("7. Unblock card")
-        print("8. Registered terminals")
-        print("9. Server information")
-        print("0. Exit menu")
+        print(
+            "1. Create bank account"
+        )
+
+        print(
+            "2. Deposit money"
+        )
+
+        print(
+            "3. Withdraw money"
+        )
+
+        print(
+            "4. Account information"
+        )
+
+        print(
+            "5. Transaction history"
+        )
+
+        print(
+            "6. Block card"
+        )
+
+        print(
+            "7. Unblock card"
+        )
+
+        print(
+            "8. Registered terminals"
+        )
+
+        print(
+            "9. Server information"
+        )
+
+        print(
+            "0. Exit menu"
+        )
 
         print()
 
         local choice =
-            input("> ")
+            input(
+                "> "
+            )
 
         if choice == "1" then
 
@@ -2306,7 +2695,7 @@ local function bankMenu()
 end
 
 --------------------------------------------------
--- START SERVER
+-- START
 --------------------------------------------------
 
 loadData()
@@ -2314,7 +2703,7 @@ loadData()
 clear()
 
 print("================================")
-print("       CENTRAL BANK SERVER      ")
+print("       CENTRAL BANK SERVER       ")
 print("================================")
 print()
 
@@ -2356,13 +2745,7 @@ print(
 
 sleep(2)
 
---------------------------------------------------
--- SERVER + BANK MENU
---------------------------------------------------
-
 parallel.waitForAll(
-
     networkLoop,
-
     bankMenu
 )
